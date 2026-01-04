@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Guzo Courier | Dispatch Command</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <style>
+        body { background-color: #0f172a; color: #e2e8f0; }
+        /* Custom Scrollbar for the Command Center feel */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+        
+        .neon-border {
+            box-shadow: 0 0 5px rgba(52, 211, 153, 0.2);
+        }
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(71, 85, 105, 0.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+        
+        // --- Mock Data ---
+        const INITIAL_ORDERS = [
+            { id: 101, desc: 'Legal Docs', dest: 'Bole Atlas', price: 250, status: 'pending', assignedTo: null },
+            { id: 102, desc: 'Electronics', dest: 'Piassa', price: 450, status: 'pending', assignedTo: null },
+            { id: 103, desc: 'Spare Parts', dest: 'Kality', price: 600, status: 'pending', assignedTo: null },
+            { id: 104, desc: 'Food Delivery', dest: 'Sar Bet', price: 150, status: 'pending', assignedTo: null },
+            { id: 105, desc: 'Textiles', dest: 'Merkato', price: 300, status: 'pending', assignedTo: null },
+        ];
+
+        const INITIAL_DRIVERS = [
+            { id: 'D1', name: 'Abebe B.', vehicle: 'Motorbike', status: 'available', earnings: 1200, trips: 4 },
+            { id: 'D2', name: 'Kebede T.', vehicle: 'Van', status: 'available', earnings: 3500, trips: 2 },
+            { id: 'D3', name: 'Sara M.', vehicle: 'Motorbike', status: 'available', earnings: 850, trips: 3 },
+            { id: 'D4', name: 'Yonas G.', vehicle: 'Bicycle', status: 'busy', earnings: 400, trips: 6 },
+        ];
+
+        // --- Icons Component Wrapper ---
+        // Since we are using CDN, we render icons using data attributes and replace them after render
+        const Icon = ({ name, size = 20, color = "currentColor", className = "" }) => {
+            useEffect(() => {
+                lucide.createIcons();
+            });
+            return <i data-lucide={name} width={size} height={size} stroke={color} className={className}></i>;
+        };
+
+        // --- Main Application ---
+        function App() {
+            const [orders, setOrders] = useState(INITIAL_ORDERS);
+            const [drivers, setDrivers] = useState(INITIAL_DRIVERS);
+            const [selectedOrderId, setSelectedOrderId] = useState(null);
+            const [viewingDriver, setViewingDriver] = useState(null);
+            const [notification, setNotification] = useState(null);
+
+            // --- Derived Stats ---
+            const stats = useMemo(() => {
+                const completed = orders.filter(o => o.status === 'delivered');
+                const revenue = completed.reduce((acc, curr) => acc + curr.price, 0);
+                const activeFleet = drivers.filter(d => d.status !== 'available').length;
+                return { revenue, deliveredCount: completed.length, activeFleet };
+            }, [orders, drivers]);
+
+            // --- Actions ---
+            const handleOrderClick = (order) => {
+                if (order.status !== 'pending') return;
+                setSelectedOrderId(order.id === selectedOrderId ? null : order.id);
+                setViewingDriver(null); // Close driver modal if open
+            };
+
+            const handleDriverClick = (driver) => {
+                // Scenario 1: Assigning an order
+                if (selectedOrderId) {
+                    if (driver.status !== 'available') {
+                        showNotification("Driver is currently busy!", "error");
+                        return;
+                    }
+                    assignOrder(selectedOrderId, driver.id);
+                } 
+                // Scenario 2: Viewing details
+                else {
+                    setViewingDriver(driver);
+                }
+            };
+
+            const assignOrder = (orderId, driverId) => {
+                setOrders(prev => prev.map(o => 
+                    o.id === orderId ? { ...o, status: 'in-transit', assignedTo: driverId } : o
+                ));
+                setDrivers(prev => prev.map(d => 
+                    d.id === driverId ? { ...d, status: 'busy' } : d
+                ));
+                setSelectedOrderId(null);
+                showNotification("Order Assigned Successfully!", "success");
+            };
+
+            const simulateTime = () => {
+                let updates = 0;
+                setOrders(prevOrders => {
+                    return prevOrders.map(order => {
+                        // Random chance to deliver if in-transit
+                        if (order.status === 'in-transit' && Math.random() > 0.4) {
+                            updates++;
+                            // Free up the driver
+                            setDrivers(prevDrivers => prevDrivers.map(d => {
+                                if (d.id === order.assignedTo) {
+                                    return { 
+                                        ...d, 
+                                        status: 'available', 
+                                        earnings: d.earnings + order.price,
+                                        trips: d.trips + 1
+                                    };
+                                }
+                                return d;
+                            }));
+                            return { ...order, status: 'delivered' };
+                        }
+                        return order;
+                    });
+                });
+                
+                if (updates > 0) showNotification(`${updates} orders delivered!`, "success");
+                else showNotification("Simulation run: No updates this tick.", "neutral");
+            };
+
+            const showNotification = (msg, type) => {
+                setNotification({ msg, type });
+                setTimeout(() => setNotification(null), 3000);
+            };
+
+            // --- Render Helpers ---
+            const getStatusColor = (status) => {
+                switch(status) {
+                    case 'pending': return 'text-amber-400 bg-amber-400/10 border-amber-400/20';
+                    case 'in-transit': return 'text-blue-400 bg-blue-400/10 border-blue-400/20';
+                    case 'delivered': return 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20';
+                    default: return 'text-slate-400';
+                }
+            };
+
+            return (
+                <div className="min-h-screen p-6 font-sans relative overflow-hidden">
+                    {/* Background Gradients */}
+                    <div className="absolute top-0 left-0 w-96 h-96 bg-blue-900/20 rounded-full blur-3xl -z-10"></div>
+                    <div className="absolute bottom-0 right-0 w-96 h-96 bg-emerald-900/20 rounded-full blur-3xl -z-10"></div>
+
+                    {/* Header */}
+                    <header className="flex justify-between items-center mb-8 border-b border-slate-700 pb-4">
+                        <div className="flex items-center gap-3">
+                            <div className="p-2 bg-emerald-500/20 rounded-lg border border-emerald-500/50">
+                                <Icon name="package-check" color="#34d399" />
+                            </div>
+                            <div>
+                                <h1 className="text-2xl font-bold tracking-tight text-white">GUZO COURIER</h1>
+                                <p className="text-xs text-slate-400 uppercase tracking-widest">Logistics Command</p>
+                            </div>
+                        </div>
+                        <div className="flex gap-4">
+                            <button 
+                                onClick={simulateTime}
+                                className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg transition-all shadow-lg shadow-indigo-500/20 active:scale-95"
+                            >
+                                <Icon name="play" size={16} /> Simulate Time
+                            </button>
+                        </div>
+                    </header>
+
+                    {/* Stats Dashboard */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+                        <div className="glass-panel p-4 rounded-xl flex items-center justify-between">
+                            <div>
+                                <p className="text-slate-400 text-sm">Revenue (Today)</p>
+                                <h2 className="text-3xl font-bold text-emerald-400">{stats.revenue} <span className="text-sm text-slate-500">ETB</span></h2>
+                            </div>
+                            <Icon name="banknote" className="text-emerald-500/50" size={32} />
+                        </div>
+                        <div className="glass-panel p-4 rounded-xl flex items-center justify-between">
+                            <div>
+                                <p className="text-slate-400 text-sm">Active Fleet</p>
+                                <h2 className="text-3xl font-bold text-blue-400">{stats.activeFleet} <span className="text-lg text-slate-500">/ {drivers.length}</span></h2>
+                            </div>
+                            <Icon name="truck" className="text-blue-500/50" size={32} />
+                        </div>
+                        <div className="glass-panel p-4 rounded-xl flex items-center justify-between">
+                            <div>
+                                <p className="text-slate-400 text-sm">Completed Deliveries</p>
+                                <h2 className="text-3xl font-bold text-amber-400">{stats.deliveredCount}</h2>
+                            </div>
+                            <Icon name="check-circle" className="text-amber-500/50" size={32} />
+                        </div>
+                    </div>
+
+                    {/* Main Split View */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 h-[600px]">
+                        
+                        {/* Left: Orders */}
+                        <div className="glass-panel rounded-xl flex flex-col overflow-hidden">
+                            <div className="p-4 border-b border-slate-700 bg-slate-800/50 flex justify-between items-center">
+                                <h3 className="font-semibold flex items-center gap-2">
+                                    <Icon name="clipboard-list" size={18} /> Incoming & Transit
+                                </h3>
+                                <span className="text-xs bg-slate-700 px-2 py-1 rounded text-slate-300">{orders.filter(o => o.status !== 'delivered').length} Active</span>
+                            </div>
+                            
+                            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                                {orders.filter(o => o.status !== 'delivered').map(order => (
+                                    <div 
+                                        key={order.id}
+                                        onClick={() => handleOrderClick(order)}
+                                        className={`p-4 rounded-lg border transition-all cursor-pointer relative group
+                                            ${selectedOrderId === order.id 
+                                                ? 'bg-blue-600/20 border-blue-500 shadow-[0_0_15px_rgba(59,130,246,0.3)]' 
+                                                : 'bg-slate-800/50 border-slate-700 hover:border-slate-500'}
+                                            ${order.status === 'in-transit' ? 'opacity-75' : 'opacity-100'}
+                                        `}
+                                    >
+                                        <div className="flex justify-between items-start mb-2">
+                                            <span className={`px-2 py-0.5 text-xs rounded border ${getStatusColor(order.status)} uppercase font-bold`}>
+                                                {order.status}
+                                            </span>
+                                            <span className="font-mono text-slate-300">{order.price} ETB</span>
+                                        </div>
+                                        <div className="flex justify-between items-end">
+                                            <div>
+                                                <h4 className="font-bold text-white">{order.desc}</h4>
+                                                <div className="flex items-center gap-1 text-sm text-slate-400 mt-1">
+                                                    <Icon name="map-pin" size={14} /> {order.dest}
+                                                </div>
+                                            </div>
+                                            {order.status === 'in-transit' && (
+                                                <div className="text-xs text-blue-300 flex items-center gap-1 animate-pulse">
+                                                    <Icon name="bike" size={14} /> On Route
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                ))}
+                                {orders.filter(o => o.status !== 'delivered').length === 0 && (
+                                    <div className="text-center py-10 text-slate-500 italic">No active orders</div>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Right: Drivers */}
+                        <div className="glass-panel rounded-xl flex flex-col overflow-hidden relative">
+                             {/* Assignment Banner Overlay */}
+                             {selectedOrderId && (
+                                <div className="absolute top-0 left-0 right-0 bg-blue-600 text-white text-center py-2 z-10 font-semibold animate-pulse shadow-lg">
+                                    Select a Driver to Assign Order #{selectedOrderId}
+                                </div>
+                            )}
+
+                            <div className={`p-4 border-b border-slate-700 bg-slate-800/50 flex justify-between items-center ${selectedOrderId ? 'mt-8' : ''}`}>
+                                <h3 className="font-semibold flex items-center gap-2">
+                                    <Icon name="users" size={18} /> Fleet Status
+                                </h3>
+                            </div>
+
+                            <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 content-start">
+                                {drivers.map(driver => (
+                                    <div 
+                                        key={driver.id}
+                                        onClick={() => handleDriverClick(driver)}
+                                        className={`p-4 rounded-lg border transition-all cursor-pointer flex flex-col gap-2
+                                            ${driver.status === 'busy' 
+                                                ? 'bg-slate-800/30 border-slate-700 opacity-60' 
+                                                : 'bg-slate-800 border-slate-600 hover:bg-slate-700 hover:border-slate-500'}
+                                        `}
+                                    >
+                                        <div className="flex justify-between items-start">
+                                            <div className="flex items-center gap-2">
+                                                <div className={`w-2 h-2 rounded-full ${driver.status === 'available' ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' : 'bg-amber-500'}`}></div>
+                                                <span className="font-bold">{driver.name}</span>
+                                            </div>
+                                            <Icon name={driver.vehicle === 'Motorbike' ? 'bike' : driver.vehicle === 'Van' ? 'truck' : 'user'} size={18} className="text-slate-400" />
+                                        </div>
+                                        <div className="text-xs text-slate-400 uppercase tracking-wide">{driver.vehicle}</div>
+                                        {driver.status === 'busy' && <span className="text-xs text-amber-400">Currently on delivery</span>}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Driver Detail Modal (Overlay) */}
+                    {viewingDriver && (
+                        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                            <div className="bg-slate-900 border border-slate-600 p-6 rounded-2xl w-full max-w-md shadow-2xl relative">
+                                <button 
+                                    onClick={() => setViewingDriver(null)}
+                                    className="absolute top-4 right-4 text-slate-400 hover:text-white"
+                                >
+                                    <Icon name="x" />
+                                </button>
+                                
+                                <div className="flex items-center gap-4 mb-6">
+                                    <div className="w-16 h-16 bg-slate-800 rounded-full flex items-center justify-center border border-slate-600">
+                                        <Icon name="user" size={32} className="text-slate-300" />
+                                    </div>
+                                    <div>
+                                        <h2 className="text-2xl font-bold text-white">{viewingDriver.name}</h2>
+                                        <span className="px-2 py-0.5 rounded-full bg-slate-800 text-xs text-slate-300 border border-slate-700">ID: {viewingDriver.id}</span>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-4 mb-6">
+                                    <div className="bg-slate-800 p-4 rounded-lg text-center">
+                                        <p className="text-slate-400 text-xs uppercase">Total Earnings</p>
+                                        <p className="text-xl font-bold text-emerald-400">{viewingDriver.earnings} ETB</p>
+                                    </div>
+                                    <div className="bg-slate-800 p-4 rounded-lg text-center">
+                                        <p className="text-slate-400 text-xs uppercase">Trips Completed</p>
+                                        <p className="text-xl font-bold text-blue-400">{viewingDriver.trips}</p>
+                                    </div>
+                                </div>
+
+                                <div className="bg-slate-800/50 p-4 rounded-lg border border-slate-700">
+                                    <h4 className="text-sm font-semibold text-slate-300 mb-2 border-b border-slate-700 pb-2">Recent Activity Log</h4>
+                                    <ul className="text-sm text-slate-400 space-y-2">
+                                        <li className="flex justify-between">
+                                            <span>Shift Start</span>
+                                            <span>08:00 AM</span>
+                                        </li>
+                                        <li className="flex justify-between">
+                                            <span>Vehicle Check</span>
+                                            <span className="text-emerald-400">Passed</span>
+                                        </li>
+                                        <li className="flex justify-between">
+                                            <span>Current Status</span>
+                                            <span className="uppercase">{viewingDriver.status}</span>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Notification Toast */}
+                    {notification && (
+                        <div className={`fixed bottom-6 right-6 px-6 py-3 rounded-lg shadow-xl text-white font-medium transform transition-all animate-bounce
+                            ${notification.type === 'error' ? 'bg-red-500' : notification.type === 'success' ? 'bg-emerald-500' : 'bg-slate-600'}
+                        `}>
+                            {notification.msg}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
